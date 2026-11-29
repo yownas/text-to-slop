@@ -20,7 +20,7 @@ or create a `.txt` file with the same name as the audio file, containing the tra
 
 # Submitting text via http
 
-Firebot example.
+Firebot example. The `rnd=$randomUUID` isn't strictly necessary, but will trick Firebot to not cache sound clips.
 
 ### Play sound in the webui
 
