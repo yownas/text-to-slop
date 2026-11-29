@@ -38,7 +38,7 @@ update_reference_voices()
 tts.load_reference(reference_voices[0])
 
 ID = 0
-max_queue = 10
+max_queue = 30 # Should hopefully be enough
 inbox_list = [] # [ID, user, text, datetime.now().strftime("%H:%M:%S"), isok, play_in_browser]
 
 queue_list = []                 # shared state
@@ -119,7 +119,8 @@ def sound_get(
                     ID += 1
                     inbox_list.append([ID, user, text, datetime.now().strftime("%H:%M:%S"), False, False])
                 else:
-                    path = "queue_full.mp3" # FIXME
+                    usr_snd = Path(__main__.__file__).resolve().parent  / 'config' / 'queue_full.mp3'
+                    path = "config/queue_full.mp3" if usr_snd.is_file() else "data/queue_full.mp3"
 
         while path == "":
             for i, item in enumerate(played_list):
