@@ -102,28 +102,30 @@ def sound_get(
     user: str = Query(..., min_length=1),
 ):
     """ Get sound file directly via fastapi """
-    global ID, queue_list, played_list
+    global ID, inbox_list, queue_list, played_list
 
     text = scrub_input(text)
     with web_lock:
         # Check if we already got this request
         path = ""
-        for i, item in enumerate(played_list):
-            if item[1] == user and item[2] == text:
-                path = item[4]
-                break
+        with lock:
+            for i, item in enumerate(played_list):
+                if item[1] == user and item[2] == text:
+                    path = item[4]
+                    break
 
-        if path == "":
-            with lock:
+            if path == "":
                 if len(queue_list) < max_queue:
                     ID += 1
                     inbox_list.append([ID, user, text, datetime.now().strftime("%H:%M:%S"), False, False])
+                else:
+                    path = "queue_full.mp3" # FIXME
 
         while path == "":
             for i, item in enumerate(played_list):
                 if item[0] == ID:
                     path = item[4]
-            time.sleep(0.2)
+            time.sleep(1)
 
     return FileResponse(
         path=str(path),
@@ -164,6 +166,27 @@ def update_queue():
         gr.update(value=played_html),
     ]
 
+def clone_voice(user, text, qid=0, return_file=False):
+    """ Generate sound clip """
+    global played_list
+    text = scrub_input(text)
+    if len(text) <= 0:
+        return [
+            gr.update(),
+            gr.update()
+        ]
+    path = tts.clone_voice(text, user=user)
+    with lock:
+        now = datetime.now().strftime("%H:%M:%S")
+        played_list.append([qid, user, text, now, path])
+        if return_file:
+            return(path)
+        else:
+            return [
+                gr.update(label=text, value=path),
+                gr.update(value="")
+            ]
+
 def get_items(enabled, text):
     """ Update webui with data """
     global queue_list, played_list
@@ -179,48 +202,26 @@ def get_items(enabled, text):
                     now=datetime.now().strftime("%H:%M:%S")
                     break
 
-        if top_item is None: # No approved post found
-            return [
-                gr.update(),
-                gr.update(),
-                gr.update()
-            ]
-
-        if top_item[5]: # Queue to play in webui
-            return [
-                gr.update(value=top_item[1]), # User
-                gr.update(value=top_item[2]), # Text
-                gr.update(value=now)
-            ]
-        else:
-            path = tts.clone_voice(top_item[2], user=top_item[1]) # FIXME should use clone_voice?
-            played_list.append([top_item[0], top_item[1], top_item[2], now, path])
-            return [
-                gr.update(),
-                gr.update(),
-                gr.update()
-            ]
-
-def clone_voice(user, text, return_file=False):
-    """ Generate sound clip """
-    global played_list
-    text = scrub_input(text)
-    if len(text) <= 0:
+    if top_item is None: # No approved post found
         return [
+            gr.update(),
             gr.update(),
             gr.update()
         ]
-    path = tts.clone_voice(text, user=user)
-    with lock:
-        now = datetime.now().strftime("%H:%M:%S")
-        played_list.append([0, user, text, now, path])
-        if return_file:
-            return(path)
-        else:
-            return [
-                gr.update(label=text, value=path),
-                gr.update(value="")
-            ]
+
+    if top_item[5]: # Queue to play in webui
+        return [
+            gr.update(value=top_item[1]), # User
+            gr.update(value=top_item[2]), # Text
+            gr.update(value=now)
+        ]
+    else:
+        path = clone_voice(top_item[1], top_item[2], qid=top_item[0], return_file=True)
+        return [
+            gr.update(),
+            gr.update(),
+            gr.update()
+        ]
 
 def select_voice(voice): tts.load_reference(voice)
 def select_language(lang): tts.set_language(lang)
@@ -413,7 +414,7 @@ with gr.Blocks() as webui:
                 outputs=[js_command, slop_voice],
             )
             requests_check = gr.Checkbox(label = "Request queue", value = True)
-            table = gr.HTML()
+            table = gr.HTML() # Request queue
             gr.Markdown("## Played:")
             played = gr.HTML()
 
