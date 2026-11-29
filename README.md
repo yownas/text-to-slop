@@ -1,5 +1,7 @@
 # Local text-to-slop-speech
 
+<img width="1024" height="509" alt="image" src="https://github.com/user-attachments/assets/9f63670b-f395-4b17-9112-aac80c6f5023" />
+
 Local TTS for streamers who don't like cloud services.
 
 # Installation
