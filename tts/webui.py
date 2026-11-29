@@ -175,6 +175,7 @@ def clone_voice(user, text, qid=0, return_file=False):
             gr.update(),
             gr.update()
         ]
+    gr.Info(message = f"Generating:<br><b>{user}:</b> {text}")
     path = tts.clone_voice(text, user=user)
     with lock:
         now = datetime.now().strftime("%H:%M:%S")
@@ -229,6 +230,42 @@ def select_language(lang): tts.set_language(lang)
 # Webui...
 with gr.Blocks() as webui:
     with gr.Row():
+        with gr.Column():
+            js_command = gr.Textbox(
+                value = "",
+                elem_id = "js_command",
+                visible = 'hidden',
+            )
+            def run_js_command(argv):
+                global queue_list
+
+                play = gr.update()
+                args = argv.split(' ', 1)
+                if len(args) == 2:
+                    if args[0] == 'play':
+                        play = gr.update(
+                            label=str(Path(args[1]).name),
+                            value=args[1],
+                        )
+                    elif args[0] == 'skip':
+                        # Remove queued item that match timestamp
+                        queue_list = [item for item in queue_list if int(item[0]) != int(args[1])]
+                    elif args[0] == 'toggleok':
+                        for i, item in enumerate(queue_list):
+                            if int(queue_list[i][0]) == int(args[1]):
+                                queue_list[i][4] = not queue_list[i][4]
+                                break
+
+                return [
+                    gr.update(value = ""),
+                    play
+                ]
+            requests_check = gr.Checkbox(label = "Request queue", value = True)
+            table = gr.HTML() # Request queue
+            gr.Markdown("## Played:")
+            played = gr.HTML()
+
+
         with gr.Column():
             with gr.Group():
                 slop_voice = gr.Audio(
@@ -378,51 +415,17 @@ with gr.Blocks() as webui:
                 gr.Markdown("### Please keep this tab open to keep JavaScript happy.")
             gr.Markdown("https://github.com/yownas/text-to-slop")
 
-        with gr.Column():
-            js_command = gr.Textbox(
-                value = "",
-                elem_id = "js_command",
-                visible = 'hidden',
-            )
-            def run_js_command(argv):
-                global queue_list
-
-                play = gr.update()
-                args = argv.split(' ', 1)
-                if len(args) == 2:
-                    if args[0] == 'play':
-                        play = gr.update(
-                            label=str(Path(args[1]).name),
-                            value=args[1],
-                        )
-                    elif args[0] == 'skip':
-                        # Remove queued item that match timestamp
-                        queue_list = [item for item in queue_list if int(item[0]) != int(args[1])]
-                    elif args[0] == 'toggleok':
-                        for i, item in enumerate(queue_list):
-                            if int(queue_list[i][0]) == int(args[1]):
-                                queue_list[i][4] = not queue_list[i][4]
-                                break
-
-                return [
-                    gr.update(value = ""),
-                    play
-                ]
-            js_command.change(
-                fn=run_js_command,
-                inputs=[js_command],
-                outputs=[js_command, slop_voice],
-            )
-            requests_check = gr.Checkbox(label = "Request queue", value = True)
-            table = gr.HTML() # Request queue
-            gr.Markdown("## Played:")
-            played = gr.HTML()
-
             queue_timer = gr.Timer(0.3)
             timer = gr.Timer(1)
             queue_name = gr.State("")
             queue_text = gr.State("")
 
+    # Events
+    js_command.change(
+        fn=run_js_command,
+        inputs=[js_command],
+        outputs=[js_command, slop_voice],
+    )
     queue_timer.tick(
         fn=update_queue,
         outputs=[table, played],
