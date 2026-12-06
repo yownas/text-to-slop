@@ -15,20 +15,26 @@ You will probably also need Microsoft Visual C++ Redistributable from https://ak
 Then, inside the menu, select python. Download TTS. Run.
 
 Place a 3-15 second audio clip in the `reference` folder. You also need to provide the transcript of what is spoken.
-You can either name the file audio file with the phrase in its name `I_cant_run_through_the_mud_in_my_pretty_party_dress.mp3`
+You can either name the file audio file with the phrase in its name `Fed-I_cant_run_through_the_mud_in_my_pretty_party_dress.mp3`
 or create a `.txt` file with the same name as the audio file, containing the transcript.
 
+In the filename, everythin infront of the first "-" is used as a shortname, and is not part of the phrase.
+
 # Submitting text via http
+
+TTS doesn't connect to Twitch API by itself, but just act as a local server for tools like Firebot to handle the chat events.
 
 Firebot example. The `rnd=$randomUUID` isn't strictly necessary, but will trick Firebot to not cache sound clips.
 
 ### Play sound in the webui
 
-`http://127.0.0.1:7860/submit?user=$encodeForUrl[$user]&text=$encodeForUrl[$arg[all]]&rnd=$randomUUID`
+`http://127.0.0.1:7860/submit?user=$encodeForUrl[$user]&voice=GlaDOS&text=$encodeForUrl[$arg[all]]&rnd=$randomUUID`
 
 ### Retrieve the soundclip to play in Firebot
 
 `http://127.0.0.1:7860/sound?user=$user&text=$encodeForUrl[$chatMessage]&rnd=$randomUUID`
+
+(Not selecting a voice will pick the one currently selected in the webui.)
 
 # Usage
 

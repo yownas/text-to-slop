@@ -14,6 +14,7 @@ from slugify import slugify
 import torch
 from transformers.utils import logging as hf_logging
 hf_logging.set_verbosity_error()
+from tts.utils import TimeIt
 import __main__
 
 class TTS():
@@ -120,14 +121,19 @@ class TTS():
             with open(txt_file, 'r', encoding='utf-8') as file:
                 self.ref_text = file.read()
         else:
-            text = Path(Path(self.ref_audio).stem).with_suffix('')
+            data = str(Path(Path(self.ref_audio).stem).with_suffix('')).split('-', 1)
+            if len(data) == 1:
+                text = data[0]
+            else
+                text = data[1]
             self.ref_text = str(text).replace("_", " ")
 
-        self.ref_vcp = self.model.create_voice_clone_prompt(
-            ref_audio = str(self.ref_audio),
-            ref_text = self.ref_text,
-            x_vector_only_mode = True
-        )
+        with TimeIt(f"Load reference: {sound}"):
+            self.ref_vcp = self.model.create_voice_clone_prompt(
+                ref_audio = str(self.ref_audio),
+                ref_text = self.ref_text,
+                x_vector_only_mode = True
+            )
         self.tts_save_config() # This is as good time as ever to save the config
         self.tts_set_device()
 
@@ -143,17 +149,18 @@ class TTS():
                 filename = self.cache[filehash]
             else:
                 print(f"Generating: {user}: {text[:self.max_len]}")
-                wavs, sr = self.model.generate_voice_clone(
-                    voice_clone_prompt = self.ref_vcp,
-                    language = self.language,
-                    text = text[:self.max_len],
-                    x_vector_only_mode = True,
-                    max_new_tokens = self.max_tokens,
-                    non_streaming_mode = True,
-                    temperature = float(self.tts_temperature), # 0.0 - 2.0, def 0.9 (consistent -> natural)
-                    top_k = int(self.tts_top_k), # 1 - 3072, def 50 
-                    top_p = float(self.tts_top_p), # 0.0 - 1.0, def 1.0 
-                )
+                with TimeIt(f"Voice clone."):
+                    wavs, sr = self.model.generate_voice_clone(
+                        voice_clone_prompt = self.ref_vcp,
+                        language = self.language,
+                        text = text[:self.max_len],
+                        x_vector_only_mode = True,
+                        max_new_tokens = self.max_tokens,
+                        non_streaming_mode = True,
+                        temperature = float(self.tts_temperature), # 0.0 - 2.0, def 0.9 (consistent -> natural)
+                        top_k = int(self.tts_top_k), # 1 - 3072, def 50 
+                        top_p = float(self.tts_top_p), # 0.0 - 1.0, def 1.0 
+                    )
                 if self.device == "cuda":
                     torch.cuda.empty_cache()
                 output = Path(__main__.__file__).resolve().parent / 'output'
