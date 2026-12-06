@@ -39,7 +39,7 @@ tts.load_reference(reference_voices[0])
 
 ID = 0
 max_queue = 30 # Should hopefully be enough
-inbox_list = [] # [ID, user, text, datetime.now().strftime("%H:%M:%S"), isok, play_in_browser]
+inbox_list = [] # [ID, user, text, voice, datetime.now().strftime("%H:%M:%S"), isok, play_in_browser]
 
 queue_list = []                 # shared state
 played_list = []
@@ -60,7 +60,7 @@ def mod_worker():
         with lock:
             if len(inbox_list) > 0:
                 post = inbox_list.pop(0)
-                post[4] = mod.moderate_text(post[2], user=post[1])
+                post[5] = mod.moderate_text(post[2], user=post[1])
                 queue_list.append(post)
         time.sleep(0.3)
 threading.Thread(target=mod_worker, daemon=True).start()
@@ -77,6 +77,7 @@ def scrub_input(text):
 def submit_get(
     text: str = Query(..., min_length=1),
     user: str = Query(..., min_length=1),
+    voice: str | None = Query(None, min_length=1),
 ):
     """ Handle submissions via fastapi """
     global ID, inbox_list, max_queue
@@ -85,7 +86,7 @@ def submit_get(
     with lock:
         if len(queue_list) < max_queue:
             ID += 1
-            inbox_list.append([ID, user, text, datetime.now().strftime("%H:%M:%S"), False, True])
+            inbox_list.append([ID, user, text, voice, datetime.now().strftime("%H:%M:%S"), False, True])
             ok_status = True
             status = f"Place in queue: {len(queue_list)}"
         else:
@@ -100,6 +101,7 @@ web_lock = threading.Lock()
 def sound_get(
     text: str = Query(..., min_length=1),
     user: str = Query(..., min_length=1),
+    voice: str | None = Query(None, min_length=1),
 ):
     """ Get sound file directly via fastapi """
     global ID, inbox_list, queue_list, played_list
@@ -111,13 +113,13 @@ def sound_get(
         with lock:
             for i, item in enumerate(played_list):
                 if item[1] == user and item[2] == text:
-                    path = item[4]
+                    path = item[5]
                     break
 
             if path == "":
                 if len(queue_list) < max_queue:
                     ID += 1
-                    inbox_list.append([ID, user, text, datetime.now().strftime("%H:%M:%S"), False, False])
+                    inbox_list.append([ID, user, text, voice, datetime.now().strftime("%H:%M:%S"), False, False])
                 else:
                     usr_snd = Path(__main__.__file__).resolve().parent  / 'config' / 'queue_full.mp3'
                     path = "config/queue_full.mp3" if usr_snd.is_file() else "data/queue_full.mp3"
@@ -125,7 +127,7 @@ def sound_get(
         while path == "":
             for i, item in enumerate(played_list):
                 if item[0] == ID:
-                    path = item[4]
+                    path = item[5]
             time.sleep(1)
 
     return FileResponse(
@@ -147,8 +149,9 @@ def update_queue():
                 qid = str(item[0]),
                 user = html.escape(item[1]),
                 text = html.escape(item[2]),
-                time = html.escape(item[3]),
-                isok = "👍" if item[4] else "❌",
+                voice = html.escape(item[3] if item[3] is not None else "None"),
+                time = html.escape(item[4]),
+                isok = "👍" if item[5] else "❌",
             )
     queue_html += "</ul>"
     played_html = "<ul>"
@@ -157,8 +160,9 @@ def update_queue():
             played_html += "<li><a href=# onClick=\"js_command('play {file}'); return false;\">[{time}]</a> <b>{user}:</b> {text}\n".format(
                 user = html.escape(item[1]),
                 text = html.escape(item[2]),
-                time = html.escape(item[3]),
-                file = html.escape(item[4]),
+                voice = html.escape(item[3] if item[3] is not None else "None"),
+                time = html.escape(item[4]),
+                file = html.escape(item[5]),
             )
     played_html += "</ul>"
 
@@ -167,7 +171,7 @@ def update_queue():
         gr.update(value=played_html),
     ]
 
-def clone_voice(user, text, qid=0, return_file=False):
+def clone_voice(user, text, voice=None, qid=0, return_file=False):
     """ Generate sound clip """
     global played_list
     text = scrub_input(text)
@@ -177,10 +181,10 @@ def clone_voice(user, text, qid=0, return_file=False):
             gr.update()
         ]
     gr.Info(message = f"Generating:<br><b>{user}:</b> {text}")
-    path = tts.clone_voice(text, user=user)
+    path = tts.clone_voice(text, voice=voice, user=user)
     with lock:
         now = datetime.now().strftime("%H:%M:%S")
-        played_list.append([qid, user, text, now, path])
+        played_list.append([qid, user, text, voice, now, path])
         if return_file:
             return(path)
         else:
@@ -193,13 +197,13 @@ def get_items(enabled, text):
     """ Update webui with data """
     global queue_list, played_list
     if not enabled:
-        return [gr.update(), gr.update(), gr.update()]
+        return [gr.update(), gr.update(), gr.update(), gr.update()]
     now = None
     with lock:
         top_item = None
         if text == "" and len(queue_list) > 0:
             for i, item in enumerate(queue_list):
-                if item[4]: # isok?
+                if item[5]: # isok?
                     top_item = queue_list.pop(i)
                     now=datetime.now().strftime("%H:%M:%S")
                     break
@@ -208,18 +212,21 @@ def get_items(enabled, text):
         return [
             gr.update(),
             gr.update(),
+            gr.update(),
             gr.update()
         ]
 
-    if top_item[5]: # Queue to play in webui
+    if top_item[6]: # Queue to play in webui
         return [
             gr.update(value=top_item[1]), # User
             gr.update(value=top_item[2]), # Text
+            gr.update(value=top_item[3]), # Voice
             gr.update(value=now)
         ]
     else:
-        path = clone_voice(top_item[1], top_item[2], qid=top_item[0], return_file=True)
+        path = clone_voice(top_item[1], top_item[2], voice=top_item[3], qid=top_item[0], return_file=True)
         return [
+            gr.update(),
             gr.update(),
             gr.update(),
             gr.update()
@@ -254,7 +261,7 @@ with gr.Blocks() as webui:
                     elif args[0] == 'toggleok':
                         for i, item in enumerate(queue_list):
                             if int(queue_list[i][0]) == int(args[1]):
-                                queue_list[i][4] = not queue_list[i][4]
+                                queue_list[i][5] = not queue_list[i][5]
                                 break
 
                 return [
@@ -420,6 +427,7 @@ with gr.Blocks() as webui:
             timer = gr.Timer(1)
             queue_name = gr.State("")
             queue_text = gr.State("")
+            queue_voice = gr.State("")
 
     # Events
     js_command.change(
@@ -434,7 +442,7 @@ with gr.Blocks() as webui:
     timer.tick(
         fn=get_items,
         inputs=[requests_check, queue_text],
-        outputs=[queue_name, queue_text, hidden_trigger]
+        outputs=[queue_name, queue_text, queue_voice, hidden_trigger]
     )
     # fill on page load
     hook_js = """
@@ -450,17 +458,17 @@ with gr.Blocks() as webui:
     webui.load(
         fn=get_items,
         inputs=[requests_check, queue_text],
-        outputs=[queue_name, queue_text, hidden_trigger],
+        outputs=[queue_name, queue_text, queue_voice, hidden_trigger],
         js=hook_js,
     )
     input_text.submit(
         fn=clone_voice,
-        inputs=[admin_name, input_text],
+        inputs=[admin_name, input_text, reference_file],
         outputs=[slop_voice, input_text]
     )
     hidden_trigger.change(
         fn=clone_voice,
-        inputs=[queue_name, queue_text],
+        inputs=[queue_name, queue_text, queue_voice],
         outputs=[slop_voice, queue_text]
     )
     reference_file.select(

@@ -112,9 +112,31 @@ class TTS():
         self.tts_set_device()
         self.load_reference(self.ref_audio) # Re-load reference voice
 
+    def find_file_from_name(self, name):
+        folder = Path(Path(__main__.__file__).resolve().parent / 'reference')
+        if (folder / name).exists():
+            return str(folder / name)
+
+        SOUND_EXTS = {".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac", ".opus", ".aiff"}
+
+        ref_files = [
+            p for p in Path(folder).glob(f"{name}[-.]*", case_sensitive=False)
+            if p.is_file() and p.suffix.lower() in SOUND_EXTS
+        ]
+        if len(ref_files) >= 1:
+            return str(ref_files[0])
+        else:
+            return None
+
     def load_reference(self, sound):
         """ Load reference sound file """
-        self.ref_audio = str(Path(__main__.__file__).resolve().parent / 'reference' / sound)
+        voice_file = self.find_file_from_name(sound)
+        if self.ref_vcp is not None: # Don't skip if we don't have a ref_vcp
+            if self.ref_audio == voice_file or voice_file is None:
+                # This is already loaded
+                return
+
+        self.ref_audio = voice_file
 
         txt_file = Path(self.ref_audio).with_suffix('.txt')
         if txt_file.exists():
@@ -122,10 +144,7 @@ class TTS():
                 self.ref_text = file.read()
         else:
             data = str(Path(Path(self.ref_audio).stem).with_suffix('')).split('-', 1)
-            if len(data) == 1:
-                text = data[0]
-            else
-                text = data[1]
+            text = data[0] if len(data) == 1 else data[1]
             self.ref_text = str(text).replace("_", " ")
 
         with TimeIt(f"Load reference: {sound}"):
@@ -137,10 +156,13 @@ class TTS():
         self.tts_save_config() # This is as good time as ever to save the config
         self.tts_set_device()
 
-    def clone_voice(self, text, user="Anonymous"):
+    def clone_voice(self, text, voice=None, user="Anonymous"):
         """ Generate audio from text """
         self.tts_save_config() # This is as good time as ever to save the config
         with self.cache_lock:
+            if voice is not None:
+                self.load_reference(voice)
+
             filehash = sha256(
                 f"{text.strip()}|{self.ref_audio}|{self.language}|{self.tts_temperature}|{self.tts_top_p}|{self.tts_top_k}"
                 .encode('utf-8')
